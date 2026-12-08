@@ -22,7 +22,7 @@ https://github.com/dev-SkyCore/weblarek
 
 ## Установка и запуск
 
-Перед запуском создайте файл .env в корне проекта и добавьте VITE_API_ORIGIN=https://larek-api.nomoreparties.co.
+Перед запуском создайте файл .env в корне проекта и добавьте VITE_API_ORIGIN=https://larek.ffapi.ru.
 
 Для установки и запуска проекта необходимо выполнить команды
 
