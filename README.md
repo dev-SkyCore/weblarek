@@ -10,6 +10,7 @@ https://github.com/dev-SkyCore/weblarek
 - src/components/base/ — папка с базовым кодом
 - src/components/models/ — папка с моделями каталога, корзины и покупателя
 - src/components/WebLarekApi.ts — клиент для получения каталога и отправки заказов
+- src/components/view/ — компоненты представления магазина
 
 Важные файлы:
 - index.html — HTML-файл главной страницы
@@ -21,7 +22,7 @@ https://github.com/dev-SkyCore/weblarek
 
 ## Установка и запуск
 
-Перед запуском создайте файл .env в корне проекта и добавьте VITE_API_ORIGIN=https://larek.ffapi.ru.
+Перед запуском создайте файл .env в корне проекта и добавьте VITE_API_ORIGIN=https://larek-api.nomoreparties.co.
 
 Для установки и запуска проекта необходимо выполнить команды
 
@@ -68,9 +69,11 @@ Presenter - презентер содержит основную логику п
 
 Конструктор:
 `constructor(container: HTMLElement)` - принимает ссылку на DOM элемент за отображение, которого он отвечает.
+`protected constructor(container: HTMLElement)` — принимает корневой DOM-элемент компонента.
 
 Поля класса:
 `container: HTMLElement` - поле для хранения корневого DOM элемента компонента.
+`protected readonly container: HTMLElement` — корневой DOM-элемент компонента.
 
 Методы класса:
 `render(data?: Partial<T>): HTMLElement` - Главный метод класса. Он принимает данные, которые необходимо отобразить в интерфейсе, записывает эти данные в поля класса и возвращает ссылку на DOM-элемент. Предполагается, что в классах, которые будут наследоваться от `Component` будут реализованы сеттеры для полей с данными, которые будут вызываться в момент вызова `render` и записывать данные в необходимые DOM элементы.
@@ -88,9 +91,9 @@ Presenter - презентер содержит основную логику п
 `options: RequestInit` - объект с заголовками, которые будут использованы для запросов.
 
 Методы:
-`get(uri: string): Promise<object>` - выполняет GET запрос на переданный в параметрах ендпоинт и возвращает промис с объектом, которым ответил сервер
-`post(uri: string, data: object, method: ApiPostMethods = 'POST'): Promise<object>` - принимает объект с данными, которые будут переданы в JSON в теле запроса, и отправляет эти данные на ендпоинт переданный как параметр при вызове метода. По умолчанию выполняется `POST` запрос, но метод запроса может быть переопределен заданием третьего параметра при вызове.
-`handleResponse(response: Response): Promise<object>` - защищенный метод проверяющий ответ сервера на корректность и возвращающий объект с данными полученный от сервера или отклоненный промис, в случае некорректных данных.
+`get<T extends object>(uri: string): Promise<T>` — выполняет GET-запрос по указанному пути и возвращает данные ответа.
+`post<T extends object>(uri: string, data: object, method?: ApiPostMethods): Promise<T>` — отправляет данные в формате JSON и возвращает ответ. Метод по умолчанию — `POST`.
+`protected handleResponse<T>(response: Response): Promise<T>` — возвращает данные успешного ответа или отклоняет промис при ошибке сервера.
 
 #### Класс EventEmitter
 Брокер событий реализует паттерн "Наблюдатель", позволяющий отправлять события и подписываться на события, происходящие в системе. Класс используется для связи слоя данных и представления.
@@ -98,12 +101,15 @@ Presenter - презентер содержит основную логику п
 Конструктор класса не принимает параметров.
 
 Поля класса:
-`_events: Map<string | RegExp, Set<Function>>)` -  хранит коллекцию подписок на события. Ключи коллекции - названия событий или регулярное выражение, значения - коллекция функций обработчиков, которые будут вызваны при срабатывании события.
+`_events: Map<string | RegExp, Set<Function>>` -  хранит коллекцию подписок на события. Ключи коллекции - названия событий или регулярное выражение, значения - коллекция функций обработчиков, которые будут вызваны при срабатывании события.
 
 Методы класса:
 `on<T extends object>(event: EventName, callback: (data: T) => void): void` - подписка на событие, принимает название события и функцию обработчик.
 `emit<T extends object>(event: string, data?: T): void` - инициализация события. При вызове события в метод передается название события и объект с данными, который будет использован как аргумент для вызова обработчика.
 `trigger<T extends object>(event: string, context?: Partial<T>): (data: T) => void` - возвращает функцию, при вызове которой инициализируется требуемое в параметрах событие с передачей в него данных из второго параметра.
+`off(eventName: EventName, callback: Subscriber): void` — снимает указанную подписку.
+`onAll(callback: (event: EmitterEvent) => void): void` — подписывает обработчик на все события.
+`offAll(): void` — снимает все подписки.
 
 ## Данные
 
@@ -154,7 +160,7 @@ export type BuyerErrors = Partial<Record<keyof IBuyer, string>>;
 
 ## Модели данных
 
-Модели хранят данные приложения и предоставляют методы для работы с ними. Все три модели создаются без параметров.
+Модели хранят данные приложения и предоставляют методы для работы с ними. Все три модели получают общий брокер IEvents в конструкторе.
 
 ### Класс `Catalog`
 
@@ -162,12 +168,13 @@ export type BuyerErrors = Partial<Record<keyof IBuyer, string>>;
 
 Конструктор:
 
-`new Catalog()` — создаёт пустой каталог.
+`new Catalog(events)` — создаёт пустой каталог.
 
 Поля класса:
 
 - `private products: IProduct[]` — массив товаров. Начальное значение — `[]`.
 - `private selectedProduct: IProduct | null` — выбранный товар. Начальное значение — `null`.
+- `private readonly events: IEvents` — общий брокер для уведомлений об изменениях модели.
 
 Методы класса:
 
@@ -183,11 +190,12 @@ export type BuyerErrors = Partial<Record<keyof IBuyer, string>>;
 
 Конструктор:
 
-`new Basket()` — создаёт пустую корзину.
+`new Basket(events)` — создаёт пустую корзину.
 
 Поля класса:
 
 - `private items: IProduct[]` — массив товаров в корзине. Начальное значение — `[]`.
+- `private readonly events: IEvents` — общий брокер для уведомлений об изменениях модели.
 
 Методы класса:
 
@@ -205,7 +213,7 @@ export type BuyerErrors = Partial<Record<keyof IBuyer, string>>;
 
 Конструктор:
 
-`new Buyer()` — создаёт модель со значением `null` для способа оплаты и пустыми строками для адреса, телефона и почты.
+`new Buyer(events)` — создаёт модель со значением `null` для способа оплаты и пустыми строками для адреса, телефона и почты.
 
 Поля класса:
 
@@ -213,6 +221,7 @@ export type BuyerErrors = Partial<Record<keyof IBuyer, string>>;
 - `private address: string` — адрес доставки.
 - `private phone: string` — номер телефона.
 - `private email: string` — адрес электронной почты.
+- `private readonly events: IEvents` — общий брокер для уведомлений об изменениях модели.
 
 Методы класса:
 
@@ -273,4 +282,143 @@ export interface IOrderResponse {
 - `getProducts(): Promise<IProductsResponse>` — выполняет `GET /product/` и возвращает объект ответа с массивом товаров.
 - `createOrder(order: IOrderRequest): Promise<IOrderResponse>` — отправляет данные заказа через `POST /order/` и возвращает подтверждение от сервера.
 
-При запуске приложения `main.ts` вызывает `getProducts()`, передаёт полученный массив `items` в `Catalog.setProducts()` и выводит сохранённый каталог в консоль.
+При запуске приложения main.ts вызывает getProducts() и передаёт полученный массив items в Catalog.setProducts().
+
+## Слой представления (View)
+
+Компоненты представления наследуются от `Component<T>` напрямую или через
+общий класс карточек либо форм. Каждый компонент получает корневой DOM-элемент
+своего блока. Для компонентов из `<template>` используется копия корневого
+элемента шаблона. Метод `render(data?: Partial<T>): HTMLElement` применяет
+переданные данные через сеттеры и возвращает корневой элемент.
+
+Презентер получает данные из моделей и подготавливает их для отображения.
+Типы данных представления можно выводить из `IProduct`, `IBuyer` и
+`IOrderResponse` через `Pick` и дополнять полями интерфейса, например номером
+позиции или состоянием кнопки. Существующие типы и модели сохраняются.
+
+Интерактивные компоненты получают в конструкторе брокер `IEvents` или
+обработчик, который вызывает `emit`. Презентер подписывается на события,
+обновляет модели и передаёт компонентам новые данные для отображения.
+
+### Шапка, галерея и модальное окно
+
+| Класс | Блок разметки | Ответственность | События |
+| --- | --- | --- | --- |
+| `Header` | `.header` | Обновляет счётчик товаров в `.header__basket-counter` через `counter: number`. | `basket:open` по нажатию на корзину, `header:home` при переходе по логотипу. |
+| `Gallery` | `main.gallery` | Принимает `items: HTMLElement[]` и заменяет содержимое галереи готовыми карточками. | События выбора товара исходят от карточек. |
+| `Modal` | `#modal-container` | Метод `open(content: HTMLElement)` вставляет содержимое в `.modal__content` и добавляет `modal_active`. Метод `close()` скрывает окно и очищает содержимое. | `modal:close` по нажатию на крестик или фон. |
+
+`Modal` — самостоятельный компонент без подклассов. Карточка товара, корзина,
+формы и подтверждение заказа возвращают собственные DOM-элементы через
+`render()`. Презентер может передать любой из них в `Modal.open()` или
+разместить в другом подходящем контейнере.
+
+### Карточки товаров
+
+Абстрактный класс `Card` наследуется от `Component` и служит общим родителем
+для `CatalogCard`, `PreviewCard` и `BasketCard`. Он обновляет `.card__title`
+и `.card__price` и отвечает за единый формат цены. Числовая цена отображается
+в синапсах, `null` — как «Бесценно». Идентификатор товара передаёт в событии
+обработчик, полученный карточкой в конструкторе.
+
+| Класс | Шаблон | Дополнительные данные и поведение | События |
+| --- | --- | --- | --- |
+| `CatalogCard` | `#card-catalog` | Отображает изображение и категорию. Цвет категории определяется через `categoryMap`. | `product:select` с `{ id }` по нажатию на карточку. |
+| `PreviewCard` | `#card-preview` | Отображает изображение, категорию и описание. Через `buttonState` получает подпись и доступность кнопки. Для товара вне корзины с указанной ценой кнопка называется «Купить», для товара в корзине — «Удалить из корзины». При цене `null` кнопка «Недоступно» заблокирована. | По нажатию вызывает переданный обработчик. Он генерирует `basket:add` или `basket:remove` с `{ id }`. |
+| `BasketCard` | `#card-basket` | Отображает `index: number` — номер позиции в корзине, начиная с единицы. | `basket:remove` с `{ id }` по нажатию на кнопку удаления. |
+
+### Корзина
+
+`BasketView` работает с шаблоном `#basket`. Через `items: HTMLElement[]`
+получает готовые строки `BasketCard` и размещает их в `.basket__list`.
+Через `total: number` получает итоговую стоимость для `.basket__price`.
+Кнопка «Оформить» доступна при наличии товаров. Нажатие создаёт событие
+`checkout:start`. Номера позиций и итоговую сумму передаёт Презентер.
+Если корзина пуста, компонент показывает сообщение «Корзина пуста» и сумму
+«0 синапсов», а кнопка «Оформить» заблокирована.
+
+### Формы оформления заказа
+
+Абстрактный класс `Form` наследуется от `Component` и служит общим родителем
+для `OrderForm` и `ContactsForm`. Он хранит ссылки на форму, кнопку отправки
+и `.form__errors`, показывает переданное сообщение `errors: string` и
+управляет кнопкой через `valid: boolean`. Общий обработчик `input` передаёт
+имя и значение изменённого поля, а обработчик `submit` отменяет стандартную
+отправку формы и создаёт событие соответствующего шага. Презентер сохраняет
+значения в модели покупателя и передаёт форме ошибки и доступность кнопки
+для текущего шага.
+
+| Класс | Шаблон | Данные и поведение | События |
+| --- | --- | --- | --- |
+| `OrderForm` | `#order` | Использует поля `payment` и `address` из `IBuyer`. Показывает выбранный способ оплаты и значение адреса. Кнопка «Далее» активна, когда выбран способ оплаты и заполнен адрес. Если способ оплаты выбран, а адрес пуст, форма показывает сообщение об ошибке рядом с кнопкой. | `order:change` с `{ field, value }` при изменении адреса или выборе `card` либо `cash`. `order:submit` по отправке формы «Далее». |
+| `ContactsForm` | `#contacts` | Использует поля `email` и `phone` из `IBuyer`. Заполняет соответствующие поля формы. | `contacts:change` с `{ field, value }` при изменении почты или телефона. `contacts:submit` по отправке формы «Оплатить». |
+
+### Подтверждение заказа
+
+`OrderSuccess` работает с шаблоном `#success`. Получает `total` из
+`IOrderResponse` и выводит в `.order-success__description` текст
+«Списано … синапсов». Кнопка «За новыми покупками!» создаёт событие
+`success:close`, после которого Презентер закрывает модальное окно.
+
+### Программный интерфейс классов View
+
+Компоненты наследуют `render(data?: Partial<T>): HTMLElement` от
+`Component<T>`. Собственные поля DOM в таблице объявлены как `private readonly`.
+
+| Класс | Конструктор | Собственные поля | Сеттеры и методы |
+| --- | --- | --- | --- |
+| `Header` | `constructor(container: HTMLElement, events: IEvents)` | `counterElement: HTMLElement`, `basketButton: HTMLButtonElement`, `logoLink: HTMLAnchorElement` | `set counter(value: number)` |
+| `Gallery` | `constructor(container: HTMLElement)` | — | `set items(value: HTMLElement[])` |
+| `Modal` | `constructor(container: HTMLElement, events: IEvents)` | `contentElement: HTMLElement`, `closeButton: HTMLButtonElement` | `set content(value: HTMLElement)`, `open(content: HTMLElement): void`, `close(): void` |
+| `Card<T extends CardData>` | `protected constructor(container: HTMLElement)` | `titleElement: HTMLElement`, `priceElement: HTMLElement` | `set title(value: IProduct['title'])`, `set price(value: IProduct['price'])` |
+| `CatalogCard` | `constructor(container: HTMLElement, onSelect: () => void)` | `imageElement: HTMLImageElement`, `categoryElement: HTMLElement` | `set image(value: IProduct['image'])`, `set category(value: IProduct['category'])` |
+| `PreviewCard` | `constructor(container: HTMLElement, onAction: () => void)` | `imageElement: HTMLImageElement`, `categoryElement: HTMLElement`, `descriptionElement: HTMLElement`, `actionButton: HTMLButtonElement` | `set image(value: IProduct['image'])`, `set category(value: IProduct['category'])`, `set description(value: IProduct['description'])`, `set buttonState(value: PreviewCardData['buttonState'])` |
+| `BasketCard` | `constructor(container: HTMLElement, onRemove: () => void)` | `indexElement: HTMLElement`, `removeButton: HTMLButtonElement` | `set index(value: number)` |
+| `BasketView` | `constructor(container: HTMLElement, events: IEvents)` | `listElement: HTMLUListElement`, `totalElement: HTMLElement`, `checkoutButton: HTMLButtonElement`, `emptyItem: HTMLLIElement` | `set items(value: HTMLElement[])`, `set total(value: number)` |
+| `Form<T extends object>` | `protected constructor(container: HTMLFormElement, events: IEvents)` | `submitButton: HTMLButtonElement`, `errorsElement: HTMLElement` | `set valid(value: boolean)`, `set errors(value: string)` |
+| `OrderForm` | `constructor(container: HTMLFormElement, events: IEvents)` | `addressInput: HTMLInputElement`, `cardButton: HTMLButtonElement`, `cashButton: HTMLButtonElement` | `set payment(value: IBuyer['payment'])`, `set address(value: IBuyer['address'])` |
+| `ContactsForm` | `constructor(container: HTMLFormElement, events: IEvents)` | `emailInput: HTMLInputElement`, `phoneInput: HTMLInputElement` | `set email(value: IBuyer['email'])`, `set phone(value: IBuyer['phone'])` |
+| `OrderSuccess` | `constructor(container: HTMLElement, events: IEvents)` | `descriptionElement: HTMLElement`, `closeButton: HTMLButtonElement` | `set total(value: IOrderResponse['total'])` |
+
+## Презентер
+
+Презентер одностраничного магазина реализован в `src/main.ts` как набор
+обработчиков событий. Он связывает модели, компоненты представления и
+клиент `WebLarekApi`. Все подписки устанавливаются до загрузки каталога.
+
+При запуске Презентер загружает товары и сохраняет их в `Catalog`. В ответ
+на `catalog:changed` он читает список из модели, подготавливает данные
+для карточек и передаёт готовые DOM-элементы в `Gallery`.
+
+События приложения исходят из моделей и представлений. Презентер
+обрабатывает их и обновляет интерфейс по событиям изменения моделей
+или при открытии модального окна.
+
+При изменении корзины Презентер обновляет счётчик товаров. Если открыта
+подробная карточка товара, Презентер закрывает её. Если открыта корзина,
+Презентер обновляет список позиций и итоговую сумму. После успешного ответа
+сервера он открывает подтверждение и очищает корзину и данные покупателя.
+
+## События приложения
+
+| Событие | Данные | Когда возникает |
+| --- | --- | --- |
+| `basket:open` | — | Пользователь нажал на корзину в шапке. |
+| `header:home` | — | Пользователь нажал на логотип. |
+| `modal:close` | — | Пользователь нажал на крестик или фон модального окна. |
+| `product:select` | `{ id }` | Обработчик `CatalogCard` сообщает о выборе товара. |
+| `basket:add` | `{ id }` | Обработчик `PreviewCard` сообщает о нажатии на «Купить». |
+| `basket:remove` | `{ id }` | Обработчик `PreviewCard` или `BasketCard` сообщает о запросе на удаление товара. |
+| `checkout:start` | — | Пользователь нажал «Оформить» в корзине. |
+| `order:change` | `{ field, value }` | Пользователь ввёл адрес или выбрал способ оплаты. |
+| `order:submit` | — | Пользователь отправил форму оплаты и доставки кнопкой «Далее». |
+| `contacts:change` | `{ field, value }` | Пользователь изменил email или телефон. |
+| `contacts:submit` | — | Пользователь отправил форму контактов кнопкой «Оплатить». |
+| `success:close` | — | Пользователь нажал «За новыми покупками!». |
+| `catalog:changed` | — | Модель каталога заменила список товаров. |
+| `catalog:selection-changed` | — | Модель каталога сохранила другой выбранный товар. |
+| `basket:changed` | — | Модель корзины добавила или удалила товар либо очистила непустую корзину. |
+| `buyer:changed` | — | Модель покупателя изменила хотя бы одно поле, в том числе при сбросе данных. |
+
+События карточек генерируют обработчики, переданные при создании экземпляров.

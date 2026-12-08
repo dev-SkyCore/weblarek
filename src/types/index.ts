@@ -40,3 +40,38 @@ export interface IOrderResponse {
   id: string;
   total: number;
 }
+
+export type ModalScreen = 'preview' | 'basket' | 'order' | 'contacts' | 'success';
+
+export type ProductEvent = Pick<IProduct, 'id'>;
+
+export type OrderChange =
+  | { field: 'payment'; value: TPayment }
+  | { field: 'address'; value: string };
+
+export type ContactsChange = { field: 'email' | 'phone'; value: string };
+
+export type CardData = Pick<IProduct, 'title' | 'price'>;
+
+export type CatalogCardData = CardData & Pick<IProduct, 'image' | 'category'>;
+
+export type PreviewCardData = CatalogCardData & Pick<IProduct, 'description'> & {
+  buttonState: {
+    label: string;
+    disabled: boolean;
+  };
+};
+
+export type BasketCardData = CardData & {
+  index: number;
+};
+
+export type FormState = {
+  valid: boolean;
+  errors: string;
+};
+
+export type BasketViewData = {
+  items: HTMLElement[];
+  total: number;
+};

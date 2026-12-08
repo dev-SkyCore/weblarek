@@ -1,4 +1,5 @@
 import type { BuyerErrors, IBuyer, TPayment } from '../../types';
+import type { IEvents } from '../base/Events';
 
 export class Buyer {
   private payment: TPayment | null = null;
@@ -6,13 +7,26 @@ export class Buyer {
   private phone = '';
   private email = '';
 
+  constructor(private readonly events: IEvents) {}
+
   setData(data: Partial<IBuyer>): void {
+    const previous = this.getData();
+
     if (data.payment !== undefined) {
       this.payment = data.payment;
     }
     this.address = data.address ?? this.address;
     this.phone = data.phone ?? this.phone;
     this.email = data.email ?? this.email;
+
+    if (
+      previous.payment !== this.payment ||
+      previous.address !== this.address ||
+      previous.phone !== this.phone ||
+      previous.email !== this.email
+    ) {
+      this.events.emit('buyer:changed');
+    }
   }
 
   getData(): IBuyer {
@@ -35,13 +49,13 @@ export class Buyer {
       errors.payment = 'Выберите способ оплаты';
     }
     if (this.address.trim() === '') {
-      errors.address = 'Укажите адрес доставки';
+      errors.address = 'Необходимо указать адрес';
     }
     if (this.phone.trim() === '') {
-      errors.phone = 'Укажите телефон';
+      errors.phone = 'Необходимо указать телефон';
     }
     if (this.email.trim() === '') {
-      errors.email = 'Укажите электронную почту';
+      errors.email = 'Необходимо указать электронную почту';
     }
 
     return errors;
