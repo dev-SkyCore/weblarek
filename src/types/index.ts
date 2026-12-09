@@ -64,6 +64,7 @@ export type PreviewCardData = CatalogCardData & Pick<IProduct, 'description'> & 
 
 export type BasketCardData = CardData & {
   index: number;
+  removeDisabled: boolean;
 };
 
 export type FormState = {
@@ -74,4 +75,17 @@ export type FormState = {
 export type BasketViewData = {
   items: HTMLElement[];
   total: number;
+  checkoutDisabled: boolean;
 };
+
+export interface HeaderData {
+  counter: number;
+}
+
+export interface GalleryData {
+  items: HTMLElement[];
+}
+
+export interface ModalData {
+  content: HTMLElement;
+}

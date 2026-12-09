@@ -5,15 +5,17 @@ import { EventEmitter } from './components/base/Events';
 import { Basket } from './components/models/Basket';
 import { Buyer } from './components/models/Buyer';
 import { Catalog } from './components/models/Catalog';
-import { BasketCard, CatalogCard, PreviewCard } from './components/view/Cards';
-import { ContactsForm, OrderForm } from './components/view/Forms';
-import {
-  BasketView,
-  Gallery,
-  Header,
-  Modal,
-  OrderSuccess,
-} from './components/view/Layout';
+import { ShopState } from './components/models/ShopState';
+import { BasketCard } from './components/view/BasketCard';
+import { BasketView } from './components/view/BasketView';
+import { CatalogCard } from './components/view/CatalogCard';
+import { ContactsForm } from './components/view/ContactsForm';
+import { Gallery } from './components/view/Gallery';
+import { Header } from './components/view/Header';
+import { Modal } from './components/view/Modal';
+import { OrderForm } from './components/view/OrderForm';
+import { OrderSuccess } from './components/view/OrderSuccess';
+import { PreviewCard } from './components/view/PreviewCard';
 import { WebLarekApi } from './components/WebLarekApi';
 import type {
   ContactsChange,
@@ -30,28 +32,27 @@ const events = new EventEmitter();
 const catalog = new Catalog(events);
 const basket = new Basket(events);
 const buyer = new Buyer(events);
-const shopApi = new WebLarekApi(new Api(API_URL));
+const state = new ShopState(events);
+const api = new Api(API_URL);
+const shopApi = new WebLarekApi(api);
 
 const header = new Header(ensureElement('.header'), events);
 const gallery = new Gallery(ensureElement('main.gallery'));
 const modal = new Modal(ensureElement('#modal-container'), events);
+const previewCard = new PreviewCard(cloneTemplate('#card-preview'), events);
 const basketView = new BasketView(cloneTemplate('#basket'), events);
+const basketCards: BasketCard[] = [];
 const orderForm = new OrderForm(cloneTemplate<HTMLFormElement>('#order'), events);
 const contactsForm = new ContactsForm(cloneTemplate<HTMLFormElement>('#contacts'), events);
 const success = new OrderSuccess(cloneTemplate('#success'), events);
 
-let activeModal: ModalScreen | null = null;
-let isSubmitting = false;
-let orderEdited = false;
-let contactsEdited = false;
-
 function openModal(screen: ModalScreen, content: HTMLElement): void {
-  activeModal = screen;
+  state.setActiveModal(screen);
   modal.open(content);
 }
 
 function closeModal(): void {
-  activeModal = null;
+  state.setActiveModal(null);
   modal.close();
 }
 
@@ -70,17 +71,17 @@ function renderSelectedProduct(): HTMLElement | null {
     return null;
   }
 
-  const disabled = product.price === null;
+  const unavailable = product.price === null;
   const inBasket = basket.hasItem(product.id);
-  const action = inBasket ? 'basket:remove' : 'basket:add';
   const label = inBasket ? 'Удалить из корзины' : 'Купить';
-  const runAction = events.trigger<ProductEvent>(action, { id: product.id });
-  const card = new PreviewCard(cloneTemplate('#card-preview'), () => runAction());
 
-  return card.render({
+  return previewCard.render({
     ...getCardData(product),
     description: product.description,
-    buttonState: { label: disabled ? 'Недоступно' : label, disabled },
+    buttonState: {
+      label: unavailable ? 'Недоступно' : label,
+      disabled: unavailable || state.isSubmitting(),
+    },
   });
 }
 
@@ -91,20 +92,35 @@ function openSelectedProduct(): void {
   }
 }
 
-function renderBasket(): HTMLElement {
-  const items = basket.getItems().map((product, index) => {
-    const removeItem = events.trigger<ProductEvent>('basket:remove', { id: product.id });
-    const row = new BasketCard(cloneTemplate('#card-basket'), () => removeItem());
+function updateBasketButtons(): void {
+  const submitting = state.isSubmitting();
+  basketView.checkoutDisabled = submitting || basket.getCount() === 0;
 
-    return row.render({
+  for (const card of basketCards) {
+    card.removeDisabled = submitting;
+  }
+}
+
+function renderBasket(): HTMLElement {
+  basketCards.length = 0;
+
+  const items = basket.getItems().map((product, index) => {
+    const card = new BasketCard(cloneTemplate('#card-basket'), events, product.id);
+    basketCards.push(card);
+
+    return card.render({
       title: product.title,
       price: product.price,
       index: index + 1,
     });
   });
 
-  return basketView.render({ items, total: basket.getTotal() });
+  const content = basketView.render({ items, total: basket.getTotal() });
+  updateBasketButtons();
+  return content;
 }
+
+const basketContent = renderBasket();
 
 function renderOrderForm(): HTMLElement {
   const { payment, address } = buyer.getData();
@@ -113,20 +129,24 @@ function renderOrderForm(): HTMLElement {
   return orderForm.render({
     payment,
     address,
-    valid: !errors.payment && !errors.address,
-    errors: orderEdited ? (errors.payment ?? errors.address ?? '') : '',
+    valid: !state.isSubmitting() && !errors.payment && !errors.address,
+    errors: state.isFormEdited('order') ? (errors.payment ?? errors.address ?? '') : '',
   });
 }
 
-function renderContactsForm(requestError = ''): HTMLElement {
+function canSubmitContacts(errors = buyer.validate()): boolean {
+  return !state.isSubmitting() && basket.getCount() > 0 && Object.keys(errors).length === 0;
+}
+
+function renderContactsForm(): HTMLElement {
   const { email, phone } = buyer.getData();
   const errors = buyer.validate();
 
   return contactsForm.render({
     email,
     phone,
-    valid: !errors.email && !errors.phone,
-    errors: requestError || (contactsEdited ? (errors.email ?? errors.phone ?? '') : ''),
+    valid: canSubmitContacts(errors),
+    errors: state.isFormEdited('contacts') ? (errors.email ?? errors.phone ?? '') : '',
   });
 }
 
@@ -156,55 +176,59 @@ events.on<ProductEvent>('product:select', ({ id }) => {
 
 events.on('catalog:selection-changed', openSelectedProduct);
 
-events.on<ProductEvent>('basket:add', ({ id }) => {
-  const product = catalog.getProductById(id);
-  if (!isSubmitting && product && product.price !== null) {
-    basket.addItem(product);
+events.on('preview:action-click', () => {
+  const product = catalog.getSelectedProduct();
+
+  if (state.isSubmitting() || !product || product.price === null) {
+    return;
   }
+
+  if (basket.hasItem(product.id)) {
+    basket.removeItem(product.id);
+    return;
+  }
+
+  basket.addItem(product);
 });
 
-events.on<ProductEvent>('basket:remove', ({ id }) => {
-  if (!isSubmitting) {
+events.on<ProductEvent>('basket-card:remove-click', ({ id }) => {
+  if (!state.isSubmitting()) {
     basket.removeItem(id);
   }
 });
 
 events.on('basket:open', () => {
-  openModal('basket', renderBasket());
+  openModal('basket', basketContent);
 });
 
 events.on('basket:changed', () => {
   header.render({ counter: basket.getCount() });
+  renderBasket();
 
-  if (activeModal === 'basket') {
-    renderBasket();
-  }
-
-  if (activeModal === 'preview') {
+  if (state.getActiveModal() === 'preview') {
     closeModal();
   }
 });
 
-events.on('checkout:start', () => {
-  if (!isSubmitting && basket.getCount() > 0) {
+events.on('basket:checkout-click', () => {
+  if (!state.isSubmitting() && basket.getCount() > 0) {
     openModal('order', renderOrderForm());
   }
 });
 
 events.on<OrderChange>('order:change', (change) => {
-  orderEdited = true;
-
   if (change.field === 'payment') {
     buyer.setData({ payment: change.value });
   } else {
     buyer.setData({ address: change.value });
   }
+
+  state.markFormEdited('order');
 });
 
 events.on<ContactsChange>('contacts:change', ({ field, value }) => {
-  contactsEdited = true;
-
   buyer.setData({ [field]: value });
+  state.markFormEdited('contacts');
 });
 
 events.on<{ value: string }>('contacts:phone-blur', ({ value }) => {
@@ -227,30 +251,55 @@ events.on<{ value: string }>('contacts:phone-blur', ({ value }) => {
   });
 });
 
-events.on('buyer:changed', () => {
-  if (activeModal === 'order') {
+function renderActiveForm(): void {
+  if (state.getActiveModal() === 'order') {
     renderOrderForm();
   }
 
-  if (activeModal === 'contacts') {
+  if (state.getActiveModal() === 'contacts') {
     renderContactsForm();
+  }
+}
+
+events.on('buyer:changed', renderActiveForm);
+events.on('checkout:forms-changed', renderActiveForm);
+
+events.on('checkout:submission-changed', () => {
+  updateBasketButtons();
+
+  switch (state.getActiveModal()) {
+    case 'preview':
+      openSelectedProduct();
+      break;
+    case 'order':
+      renderOrderForm();
+      break;
+    case 'contacts':
+      contactsForm.render({ valid: canSubmitContacts() });
+      break;
   }
 });
 
 events.on('order:submit', () => {
   const errors = buyer.validate();
-  if (activeModal === 'order' && !errors.payment && !errors.address) {
+
+  if (
+    state.getActiveModal() === 'order' &&
+    !state.isSubmitting() &&
+    !errors.payment &&
+    !errors.address
+  ) {
     openModal('contacts', renderContactsForm());
   }
 });
 
 events.on('contacts:submit', async () => {
-  if (activeModal !== 'contacts' || isSubmitting || basket.getCount() === 0) {
+  if (state.getActiveModal() !== 'contacts' || !canSubmitContacts()) {
     return;
   }
 
   const data = buyer.getData();
-  if (data.payment === null || Object.keys(buyer.validate()).length > 0) {
+  if (data.payment === null) {
     return;
   }
 
@@ -261,26 +310,22 @@ events.on('contacts:submit', async () => {
     total: basket.getTotal(),
   };
 
-  isSubmitting = true;
+  state.setSubmitting(true);
 
   try {
     const { total } = await shopApi.createOrder(order);
     openModal('success', success.render({ total }));
-    orderEdited = false;
-    contactsEdited = false;
+    state.resetEditedForms();
     basket.clear();
     buyer.clear();
   } catch (error: unknown) {
     console.error('Не удалось оформить заказ:', error);
 
-    if (activeModal === 'contacts') {
-      openModal(
-        'contacts',
-        renderContactsForm('Не удалось оформить заказ. Попробуйте ещё раз.'),
-      );
+    if (state.getActiveModal() === 'contacts') {
+      contactsForm.render({ errors: 'Не удалось оформить заказ. Попробуйте ещё раз.' });
     }
   } finally {
-    isSubmitting = false;
+    state.setSubmitting(false);
   }
 });
 
