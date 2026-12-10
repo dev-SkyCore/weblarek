@@ -1,13 +1,10 @@
 import type { ModalScreen } from '../../types';
 import type { IEvents } from '../base/Events';
 
-type CheckoutForm = 'order' | 'contacts';
-
 export class ShopState {
   private activeModal: ModalScreen | null = null;
   private orderTotal: number | null = null;
   private submitting = false;
-  private readonly editedForms = new Set<CheckoutForm>();
 
   constructor(private readonly events: IEvents) {}
 
@@ -21,15 +18,21 @@ export class ShopState {
     }
 
     this.activeModal = screen;
-    this.events.emit('shop:active-modal-changed');
+    this.events.emit('shop:modal-changed');
   }
 
   getOrderTotal(): number | null {
     return this.orderTotal;
   }
 
-  setOrderTotal(total: number): void {
+  completeOrder(total: number): void {
+    if (this.activeModal === 'success' && this.orderTotal === total) {
+      return;
+    }
+
     this.orderTotal = total;
+    this.activeModal = 'success';
+    this.events.emit('shop:modal-changed');
   }
 
   isSubmitting(): boolean {
@@ -40,24 +43,8 @@ export class ShopState {
     if (this.submitting === value) {
       return;
     }
+
     this.submitting = value;
     this.events.emit('checkout:submission-changed');
-  }
-
-  isFormEdited(form: CheckoutForm): boolean {
-    return this.editedForms.has(form);
-  }
-
-  markFormEdited(form: CheckoutForm): void {
-    if (this.isFormEdited(form)) {
-      return;
-    }
-    this.editedForms.add(form);
-    this.events.emit('checkout:forms-changed');
-  }
-
-  resetEditedForms(): void {
-    this.editedForms.clear();
-    this.events.emit('checkout:forms-changed');
   }
 }

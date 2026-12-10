@@ -124,7 +124,7 @@ function renderOrderForm(): HTMLElement {
     payment,
     address,
     valid: !state.isSubmitting() && !errors.payment && !errors.address,
-    errors: state.isFormEdited('order') ? (errors.payment ?? errors.address ?? '') : '',
+    errors: errors.payment ?? errors.address ?? '',
   });
 }
 
@@ -140,11 +140,11 @@ function renderContactsForm(): HTMLElement {
     email,
     phone,
     valid: canSubmitContacts(errors),
-    errors: state.isFormEdited('contacts') ? (errors.email ?? errors.phone ?? '') : '',
+    errors: errors.email ?? errors.phone ?? '',
   });
 }
 
-events.on('shop:active-modal-changed', () => {
+events.on('shop:modal-changed', () => {
   switch (state.getActiveModal()) {
     case null:
       modal.close();
@@ -247,13 +247,10 @@ events.on<OrderChange>('order:change', (change) => {
   } else {
     buyer.setData({ address: change.value });
   }
-
-  state.markFormEdited('order');
 });
 
 events.on<ContactsChange>('contacts:change', ({ field, value }) => {
   buyer.setData({ [field]: value });
-  state.markFormEdited('contacts');
 });
 
 events.on<{ value: string }>('contacts:phone-blur', ({ value }) => {
@@ -287,7 +284,6 @@ function renderActiveForm(): void {
 }
 
 events.on('buyer:changed', renderActiveForm);
-events.on('checkout:forms-changed', renderActiveForm);
 
 events.on('checkout:submission-changed', () => {
   renderBasket();
@@ -339,9 +335,7 @@ events.on('contacts:submit', async () => {
 
   try {
     const { total } = await shopApi.createOrder(order);
-    state.setOrderTotal(total);
-    state.setActiveModal('success');
-    state.resetEditedForms();
+    state.completeOrder(total);
     basket.clear();
     buyer.clear();
   } catch (error: unknown) {
