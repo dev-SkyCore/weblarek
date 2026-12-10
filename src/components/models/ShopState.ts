@@ -5,6 +5,7 @@ type CheckoutForm = 'order' | 'contacts';
 
 export class ShopState {
   private activeModal: ModalScreen | null = null;
+  private orderTotal: number | null = null;
   private submitting = false;
   private readonly editedForms = new Set<CheckoutForm>();
 
@@ -15,7 +16,20 @@ export class ShopState {
   }
 
   setActiveModal(screen: ModalScreen | null): void {
+    if (this.activeModal === screen) {
+      return;
+    }
+
     this.activeModal = screen;
+    this.events.emit('shop:active-modal-changed');
+  }
+
+  getOrderTotal(): number | null {
+    return this.orderTotal;
+  }
+
+  setOrderTotal(total: number): void {
+    this.orderTotal = total;
   }
 
   isSubmitting(): boolean {

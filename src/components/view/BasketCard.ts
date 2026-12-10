@@ -1,22 +1,19 @@
 import { Card } from './Card';
-import type { IEvents } from '../base/Events';
-import type { BasketCardData, IProduct, ProductEvent } from '../../types';
+import type { BasketCardData } from '../../types';
 import { ensureElement } from '../../utils/utils';
 
 export class BasketCard extends Card<BasketCardData> {
   private readonly indexElement: HTMLElement;
   private readonly removeButton: HTMLButtonElement;
 
-  constructor(container: HTMLElement, protected readonly events: IEvents, productId: IProduct['id']) {
+  constructor(container: HTMLElement, onRemove: () => void) {
     super(container);
     this.indexElement = ensureElement('.basket__item-index', container);
     this.removeButton = ensureElement<HTMLButtonElement>(
       '.basket__item-delete',
       container,
     );
-    this.removeButton.addEventListener('click', () => {
-      this.events.emit<ProductEvent>('basket-card:remove-click', { id: productId });
-    });
+    this.removeButton.addEventListener('click', onRemove);
   }
 
   set removeDisabled(value: boolean) {

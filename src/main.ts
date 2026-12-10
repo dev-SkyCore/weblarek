@@ -21,7 +21,6 @@ import type {
   ContactsChange,
   IOrderRequest,
   IProduct,
-  ModalScreen,
   OrderChange,
   ProductEvent,
 } from './types';
@@ -41,19 +40,12 @@ const gallery = new Gallery(ensureElement('main.gallery'));
 const modal = new Modal(ensureElement('#modal-container'), events);
 const previewCard = new PreviewCard(cloneTemplate('#card-preview'), events);
 const basketView = new BasketView(cloneTemplate('#basket'), events);
-const basketCards: BasketCard[] = [];
 const orderForm = new OrderForm(cloneTemplate<HTMLFormElement>('#order'), events);
 const contactsForm = new ContactsForm(cloneTemplate<HTMLFormElement>('#contacts'), events);
 const success = new OrderSuccess(cloneTemplate('#success'), events);
 
-function openModal(screen: ModalScreen, content: HTMLElement): void {
-  state.setActiveModal(screen);
-  modal.open(content);
-}
-
 function closeModal(): void {
   state.setActiveModal(null);
-  modal.close();
 }
 
 function getCardData(product: IProduct) {
@@ -86,38 +78,40 @@ function renderSelectedProduct(): HTMLElement | null {
 }
 
 function openSelectedProduct(): void {
-  const content = renderSelectedProduct();
-  if (content) {
-    openModal('preview', content);
+  if (!catalog.getSelectedProduct()) {
+    return;
   }
-}
 
-function updateBasketButtons(): void {
-  const submitting = state.isSubmitting();
-  basketView.checkoutDisabled = submitting || basket.getCount() === 0;
-
-  for (const card of basketCards) {
-    card.removeDisabled = submitting;
+  if (state.getActiveModal() === 'preview') {
+    renderSelectedProduct();
+    return;
   }
+
+  state.setActiveModal('preview');
 }
 
 function renderBasket(): HTMLElement {
-  basketCards.length = 0;
+  const submitting = state.isSubmitting();
 
   const items = basket.getItems().map((product, index) => {
-    const card = new BasketCard(cloneTemplate('#card-basket'), events, product.id);
-    basketCards.push(card);
+    const { id } = product;
+    const card = new BasketCard(cloneTemplate('#card-basket'), () => {
+      events.emit<ProductEvent>('basket-card:remove-click', { id });
+    });
 
     return card.render({
+      index: index + 1,
       title: product.title,
       price: product.price,
-      index: index + 1,
+      removeDisabled: submitting,
     });
   });
 
-  const content = basketView.render({ items, total: basket.getTotal() });
-  updateBasketButtons();
-  return content;
+  return basketView.render({
+    items,
+    total: basket.getTotal(),
+    checkoutDisabled: submitting || items.length === 0,
+  });
 }
 
 const basketContent = renderBasket();
@@ -149,6 +143,37 @@ function renderContactsForm(): HTMLElement {
     errors: state.isFormEdited('contacts') ? (errors.email ?? errors.phone ?? '') : '',
   });
 }
+
+events.on('shop:active-modal-changed', () => {
+  switch (state.getActiveModal()) {
+    case null:
+      modal.close();
+      break;
+    case 'preview': {
+      const content = renderSelectedProduct();
+      if (content) {
+        modal.open(content);
+      }
+      break;
+    }
+    case 'basket':
+      modal.open(basketContent);
+      break;
+    case 'order':
+      modal.open(renderOrderForm());
+      break;
+    case 'contacts':
+      modal.open(renderContactsForm());
+      break;
+    case 'success': {
+      const total = state.getOrderTotal();
+      if (total !== null) {
+        modal.open(success.render({ total }));
+      }
+      break;
+    }
+  }
+});
 
 events.on('catalog:changed', () => {
   const items = catalog.getProducts().map((product) => {
@@ -198,7 +223,7 @@ events.on<ProductEvent>('basket-card:remove-click', ({ id }) => {
 });
 
 events.on('basket:open', () => {
-  openModal('basket', basketContent);
+  state.setActiveModal('basket');
 });
 
 events.on('basket:changed', () => {
@@ -212,7 +237,7 @@ events.on('basket:changed', () => {
 
 events.on('basket:checkout-click', () => {
   if (!state.isSubmitting() && basket.getCount() > 0) {
-    openModal('order', renderOrderForm());
+    state.setActiveModal('order');
   }
 });
 
@@ -265,11 +290,11 @@ events.on('buyer:changed', renderActiveForm);
 events.on('checkout:forms-changed', renderActiveForm);
 
 events.on('checkout:submission-changed', () => {
-  updateBasketButtons();
+  renderBasket();
 
   switch (state.getActiveModal()) {
     case 'preview':
-      openSelectedProduct();
+      renderSelectedProduct();
       break;
     case 'order':
       renderOrderForm();
@@ -289,7 +314,7 @@ events.on('order:submit', () => {
     !errors.payment &&
     !errors.address
   ) {
-    openModal('contacts', renderContactsForm());
+    state.setActiveModal('contacts');
   }
 });
 
@@ -314,7 +339,8 @@ events.on('contacts:submit', async () => {
 
   try {
     const { total } = await shopApi.createOrder(order);
-    openModal('success', success.render({ total }));
+    state.setOrderTotal(total);
+    state.setActiveModal('success');
     state.resetEditedForms();
     basket.clear();
     buyer.clear();

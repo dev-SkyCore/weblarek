@@ -68,11 +68,9 @@ Presenter - презентер содержит основную логику п
 Класс является дженериком и принимает в переменной `T` тип данных, которые могут быть переданы в метод `render` для отображения.
 
 Конструктор:
-`constructor(container: HTMLElement)` - принимает ссылку на DOM элемент за отображение, которого он отвечает.
 `protected constructor(container: HTMLElement)` — принимает корневой DOM-элемент компонента.
 
 Поля класса:
-`container: HTMLElement` - поле для хранения корневого DOM элемента компонента.
 `protected readonly container: HTMLElement` — корневой DOM-элемент компонента.
 
 Методы класса:
@@ -235,16 +233,19 @@ export type BuyerErrors = Partial<Record<keyof IBuyer, string>>;
 ```typescript
 const errors: BuyerErrors = {
   payment: 'Выберите способ оплаты',
-  email: 'Укажите электронную почту',
+  email: 'Необходимо указать электронную почту',
 };
 ```
 
 ### Класс `ShopState`
 
-Хранит текущий экран модального окна, статус отправки заказа и признаки
-редактирования форм доставки и контактов. Создаётся через `new ShopState(events)`.
+Хранит текущий экран модального окна, сумму из ответа сервера, статус отправки
+заказа и признаки редактирования форм доставки и контактов. Создаётся через
+`new ShopState(events)`.
 
-- `getActiveModal()` и `setActiveModal(screen)` читают и меняют текущий экран. Значение `null` означает, что окно закрыто.
+- `getActiveModal()` возвращает текущий экран или `null`, если окно закрыто.
+- `setActiveModal(screen)` сохраняет экран и отправляет `shop:active-modal-changed`, если экран изменился.
+- `setOrderTotal(total)` сохраняет сумму из ответа сервера. `getOrderTotal()` возвращает сохранённую сумму или `null` до первого успешного оформления.
 - `isSubmitting()` возвращает статус отправки заказа. `setSubmitting(value)` меняет статус и при его изменении отправляет `checkout:submission-changed`.
 - `isFormEdited(form)` проверяет, редактировали ли форму `order` или `contacts`.
 - `markFormEdited(form)` отмечает первое редактирование формы, а `resetEditedForms()` сбрасывает признаки обеих форм. Оба метода уведомляют презентер через `checkout:forms-changed`.
@@ -340,7 +341,7 @@ export interface IOrderResponse {
 | --- | --- | --- | --- |
 | `CatalogCard` | `#card-catalog` | Отображает изображение и категорию. Цвет категории определяется через `categoryMap`. | `product:select` с `{ id }` по нажатию на карточку. |
 | `PreviewCard` | `#card-preview` | Один экземпляр отображает выбранный товар. Через `buttonState` получает подпись «Купить», «Удалить из корзины» или «Недоступно» и доступность кнопки. | `preview:action-click` по нажатию на кнопку. |
-| `BasketCard` | `#card-basket` | Отображает номер позиции. Сеттер `removeDisabled` управляет доступностью кнопки удаления. | `basket-card:remove-click` с `{ id }` по нажатию на кнопку удаления. |
+| `BasketCard` | `#card-basket` | Отображает номер позиции. Сеттер `removeDisabled` управляет доступностью кнопки удаления. При нажатии кнопки карточка вызывает `onRemove`. | Колбэк презентера отправляет `basket-card:remove-click` с `{ id }` товара. |
 
 ### Корзина
 
@@ -348,9 +349,11 @@ export interface IOrderResponse {
 он получает готовые строки товаров, а через `total: number` — итоговую
 сумму. При пустом списке стили показывают сообщение «Корзина пуста».
 
-Презентер управляет кнопкой «Оформить» через `checkoutDisabled`.
-Кнопка заблокирована при пустой корзине и во время отправки заказа.
-Нажатие создаёт событие `basket:checkout-click`.
+В `renderBasket()` презентер передаёт `checkoutDisabled` в `BasketView.render()`
+и `removeDisabled` в `BasketCard.render()` каждой строки. Кнопка «Оформить»
+заблокирована, когда корзина пуста или идёт отправка заказа. Кнопки удаления
+заблокированы во время отправки. Нажатие «Оформить» создаёт событие
+`basket:checkout-click`.
 
 ### Формы оформления заказа
 
@@ -373,10 +376,12 @@ export interface IOrderResponse {
 
 ### Подтверждение заказа
 
-`OrderSuccess` работает с шаблоном `#success`. Получает `total` из
-`IOrderResponse` и выводит в `.order-success__description` текст
-«Списано … синапсов». Кнопка «За новыми покупками!» создаёт событие
-`success:close`, после которого Презентер закрывает модальное окно.
+`OrderSuccess` работает с шаблоном `#success`. При открытии подтверждения
+презентер передаёт компоненту сумму из ответа сервера, сохранённую в `ShopState`.
+Компонент выводит в `.order-success__description` сообщение «Списано … синапсов».
+
+При нажатии кнопки «За новыми покупками!» компонент отправляет событие
+`success:close`. Презентер вызывает `state.setActiveModal(null)`, и окно закрывается.
 
 ### Программный интерфейс классов View
 
@@ -391,7 +396,7 @@ export interface IOrderResponse {
 | `Card<T extends CardData>` | `protected constructor(container: HTMLElement)` | `titleElement: HTMLElement`, `priceElement: HTMLElement` | `set title(value: IProduct['title'])`, `set price(value: IProduct['price'])` |
 | `CatalogCard` | `constructor(container: HTMLElement, onSelect: () => void)` | `imageElement: HTMLImageElement`, `categoryElement: HTMLElement` | `set image(value: IProduct['image'])`, `set category(value: IProduct['category'])` |
 | `PreviewCard` | `constructor(container: HTMLElement, protected readonly events: IEvents)` | `imageElement: HTMLImageElement`, `categoryElement: HTMLElement`, `descriptionElement: HTMLElement`, `actionButton: HTMLButtonElement` | `set image(value: IProduct['image'])`, `set category(value: IProduct['category'])`, `set description(value: IProduct['description'])`, `set buttonState(value: PreviewCardData['buttonState'])` |
-| `BasketCard` | `constructor(container: HTMLElement, protected readonly events: IEvents, productId: IProduct['id'])` | `indexElement: HTMLElement`, `removeButton: HTMLButtonElement` | `set index(value: number)`, `set removeDisabled(value: boolean)` |
+| `BasketCard` | `constructor(container: HTMLElement, onRemove: () => void)` | `indexElement: HTMLElement`, `removeButton: HTMLButtonElement` | `set index(value: number)`, `set removeDisabled(value: boolean)` |
 | `BasketView` | `constructor(container: HTMLElement, protected readonly events: IEvents)` | `listElement: HTMLUListElement`, `totalElement: HTMLElement`, `checkoutButton: HTMLButtonElement` | `set items(value: HTMLElement[])`, `set total(value: number)`, `set checkoutDisabled(value: boolean)` |
 | `Form<T extends object>` | `protected constructor(container: HTMLFormElement, protected readonly events: IEvents)` | `submitButton: HTMLButtonElement`, `errorsElement: HTMLElement` | `set valid(value: boolean)`, `set errors(value: string)` |
 | `OrderForm` | `constructor(container: HTMLFormElement, events: IEvents)` | `addressInput: HTMLInputElement`, `cardButton: HTMLButtonElement`, `cashButton: HTMLButtonElement` | `set payment(value: IBuyer['payment'])`, `set address(value: IBuyer['address'])` |
@@ -412,15 +417,22 @@ export interface IOrderResponse {
 По событию `preview:action-click` презентер получает выбранный товар
 из `Catalog` и по состоянию `Basket` добавляет этот товар или удаляет его.
 
-Корзина отрисовывается при запуске. По событию `basket:changed` презентер
-обновляет счётчик, список и сумму даже при закрытом окне. При открытии
-корзины он передаёт в модальное окно готовую разметку.
+Презентер вызывает `renderBasket()` при запуске, по событию `basket:changed`
+и при изменении статуса отправки заказа (`checkout:submission-changed`).
+Обработчик `basket:changed` также обновляет счётчик товаров. При открытии
+корзины в модальное окно передаётся готовый `basketContent`.
 
-Презентер читает из `ShopState` текущий экран, статус отправки и признаки
-редактирования форм. На время запроса он блокирует кнопки оформления
-и изменения корзины. При ошибке открытая форма контактов показывает сообщение
-и позволяет повторить отправку. При успехе презентер открывает подтверждение,
-очищает корзину и данные покупателя и сбрасывает признаки редактирования форм.
+По событию `shop:active-modal-changed` презентер читает `getActiveModal()`
+и показывает содержимое выбранного экрана. При значении `null` окно закрывается.
+
+При успешном оформлении презентер сохраняет сумму из ответа сервера
+в `ShopState` и переключает экран на `success`. Затем он очищает корзину
+и данные покупателя и сбрасывает признаки редактирования форм. При ошибке
+открытая форма контактов показывает сообщение и позволяет повторить отправку.
+
+Презентер читает из `ShopState` статус отправки заказа и признаки
+редактирования форм. На время отправки он блокирует оформление заказа
+и удаление товаров из корзины.
 
 ## События приложения
 
@@ -431,7 +443,7 @@ export interface IOrderResponse {
 | `modal:close` | — | Пользователь нажал на крестик или фон модального окна. |
 | `product:select` | `{ id }` | Обработчик `CatalogCard` сообщает о выборе товара. |
 | `preview:action-click` | — | Пользователь нажал кнопку в подробной карточке товара. |
-| `basket-card:remove-click` | `{ id }` | Пользователь нажал кнопку удаления в строке корзины. |
+| `basket-card:remove-click` | `{ id }` | При нажатии кнопки удаления колбэк презентера отправляет событие с идентификатором товара из этой строки. |
 | `basket:checkout-click` | — | Пользователь нажал «Оформить» в корзине. |
 | `order:change` | `{ field, value }` | Пользователь ввёл адрес или выбрал способ оплаты. |
 | `order:submit` | — | Пользователь отправил форму оплаты и доставки кнопкой «Далее». |
@@ -443,5 +455,6 @@ export interface IOrderResponse {
 | `catalog:selection-changed` | — | Модель каталога сохранила другой выбранный товар. |
 | `basket:changed` | — | Модель корзины добавила или удалила товар либо очистила непустую корзину. |
 | `buyer:changed` | — | Модель покупателя изменила хотя бы одно поле, в том числе при сбросе данных. |
+| `shop:active-modal-changed` | — | В `ShopState` изменился активный экран, в том числе при закрытии окна. |
 | `checkout:forms-changed` | — | `ShopState` отметил первое редактирование формы или сбросил признаки редактирования. |
 | `checkout:submission-changed` | — | В `ShopState` изменился статус отправки заказа. |
